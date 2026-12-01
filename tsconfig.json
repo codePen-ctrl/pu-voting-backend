@@ -1,0 +1,19 @@
+{
+"compilerOptions": {
+"target": "ES2022",
+"module": "NodeNext",
+"moduleResolution": "NodeNext",
+"rootDir": "src",
+"outDir": "dist",
+"strict": true,
+"esModuleInterop": true,
+"forceConsistentCasingInFileNames": true,
+"skipLibCheck": true,
+"resolveJsonModule": true,
+"noUncheckedIndexedAccess": true,
+"noImplicitOverride": true,
+"types": ["node"]
+},
+"include": ["src/**/*.ts", "tests/test-adminLogin.ts", "tests/test-adminSignup.ts", "tests/test-adminVerifyEmail.ts", "tests/test-expiredRefreshToken.ts", "tests/test-generateTotp.ts", "tests/test-inactiveRefreshToken.ts", "tests/test-invalidRefreshToken.ts", "tests/test-login.ts", "tests/test-logout-access-token.ts", "tests/test-logout-security.ts", "tests/test-logout.ts", "tests/test-refreshToken-security.ts", "tests/test-refreshToken.ts", "tests/test-resetPassword.ts", "tests/test-signup.ts", "tests/test-totp.ts", "tests/test-unverifiedRefreshToken.ts", "tests/test-verifyAccessToken.ts", "tests/test-verifyEmail.ts"],
+"exclude": ["node_modules", "dist", "tests"]
+}

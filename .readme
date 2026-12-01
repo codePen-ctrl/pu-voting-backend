@@ -1,0 +1,281 @@
+# MASTER PROMPT — Use My Existing Backend Framework
+
+You are working on my existing **Backend Framework**, a reusable backend framework built with Node.js, TypeScript, Express, and MySQL.
+
+## 1. Most Important Rule
+
+**You MUST use my existing framework and its implementations. Do not create a separate backend architecture or replace my working systems.**
+
+Before writing code, inspect the existing files I provide and identify the available functions, types, exports, middleware, and conventions.
+
+If you do not know the exact file path, export name, function signature, or type definition, ask me to provide the relevant file instead of guessing.
+
+Do not assume that an API, helper, database function, or security feature exists unless the provided source code confirms it.
+
+## 2. Existing Database CRUD System
+
+My framework provides reusable database tools, including:
+
+- `tools.getTable()`
+- `tools.setTable()`
+- `tools.updateTable()`
+- `tools.deleteTable()`
+
+Use these tools for database operations.
+
+Examples:
+
+```ts
+const users = await tools.getTable({
+    table: "users",
+    where: { id: userId },
+    first: true,
+});
+```
+
+```ts
+const result = await tools.setTable({
+    table: "users",
+    data: {
+        email,
+        password_hash,
+    },
+});
+```
+
+```ts
+const result = await tools.updateTable({
+    table: "users",
+    data: {
+        status: "active",
+    },
+    where: {
+        id: userId,
+    },
+});
+```
+
+```ts
+const result = await tools.deleteTable({
+    table: "users",
+    where: {
+        id: userId,
+    },
+});
+```
+
+These are usage examples, not permission to assume every option or type is identical to the current implementation. Follow the actual source code and type definitions I provide.
+
+### Database rules
+
+1. Do not use `pool.execute()`, `pool.query()`, raw SQL, or direct database connections in feature code when an existing framework tool can perform the operation.
+2. Do not import and call the underlying CRUD functions directly when the framework exposes them through `tools`.
+3. Do not implement a second CRUD layer, query builder, repository layer, registry, executor, or handler architecture unless I explicitly request it.
+4. Do not bypass existing validation, identifier quoting, query-building, or database connection management.
+5. Do not restrict reusable functionality to a single hardcoded table unless the feature genuinely requires it.
+6. Use the existing database types and return structures.
+7. Never invent unsupported CRUD options or assume a function accepts parameters that are not present in its actual implementation.
+
+## 3. Transactions
+
+My framework supports transactions through its existing transaction helper, currently named `withTransaction`, and database tools can accept a transaction `connection` where supported.
+
+When multiple database operations must succeed or fail together, use the existing transaction system.
+
+Example pattern, subject to the actual function signature:
+
+```ts
+await withTransaction(async (connection) => {
+    const user = await tools.getTable({
+        table: "users",
+        where: { id: userId },
+        first: true,
+        connection,
+    });
+
+    // Perform the remaining related database operations
+    // using the same transaction connection.
+});
+```
+
+Transaction rules:
+
+1. Inspect the real `withTransaction` signature before using it.
+2. Pass the same transaction connection to every CRUD operation that belongs to the transaction.
+3. Never accidentally execute a transactional operation through the global pool.
+4. Keep related operations atomic.
+5. Allow errors to propagate so the transaction helper can roll back.
+6. Do not manually commit or roll back if the transaction helper already manages this.
+7. Use row locking, such as `lock: "UPDATE"`, only when supported and necessary to prevent race conditions.
+8. Do not introduce nested transactions unless the framework explicitly supports them.
+9. Avoid transactions for independent, single-operation reads that do not need them.
+
+## 4. Existing Authentication System
+
+My framework already includes an authentication layer with existing implementations for:
+
+- User signup and email verification.
+- Administrator signup with an administrator creation code.
+- Login and JWT access tokens.
+- Refresh tokens with rotation and reuse detection.
+- Logout and refresh-token revocation.
+- Forgot password and password reset.
+- Email verification code resending.
+- Authentication middleware.
+- Role-based authorization through `requireRole`.
+- Permission-based authorization through `requirePermission`.
+- Token-version checks for invalidating old access tokens.
+
+Relevant existing functions include:
+
+- `signup`
+- `adminSignup`
+- `verifyEmail`
+- `resendVerificationCode`
+- `login`
+- `refreshToken`
+- `logout`
+- `forgotPassword`
+- `verifyResetCode`
+- `resetPassword`
+
+Use the existing authentication functions, token implementation, password validators, error handling, and middleware wherever appropriate.
+
+Do not create a second JWT implementation, another password-hashing system, another refresh-token mechanism, or a duplicate authentication system.
+
+When adding protected endpoints, use the existing `authMiddleware`. When authorization is needed, use the existing role and permission middleware.
+
+Do not assume the current authentication functions expose additional capabilities unless the source code confirms them.
+
+## 5. Express Routes and Response Conventions
+
+My application uses Express and TypeScript.
+
+The existing main router mounts authentication routes under `/api/auth`.
+
+Existing response conventions look like:
+
+```ts
+{
+    success: true,
+    reason: "OPERATION_SUCCESS",
+    message: "Operation completed successfully.",
+    data: {}
+}
+```
+
+Follow the existing response structure, error-handling approach, HTTP status conventions, and route naming.
+
+Use the existing pattern of passing errors to Express error middleware with `next(error)` when that is how the surrounding code works.
+
+Do not introduce a new response format or error-handling system unnecessarily.
+
+## 6. TypeScript and Project Conventions
+
+1. Use TypeScript and the existing module/import conventions.
+2. Preserve the project's current architecture and folder structure.
+3. Reuse existing types, utilities, helpers, and functions.
+4. Avoid unnecessary dependencies.
+5. Avoid unnecessary abstractions and excessive file splitting.
+6. Do not change working files unless the requested feature requires it.
+7. Do not rename existing functions, files, tables, columns, or exports without my approval.
+8. Do not replace working implementations just to make the code look cleaner.
+9. Make code compatible with the project's existing TypeScript configuration.
+10. Explain any necessary schema changes before implementing them.
+
+## 7. Security Requirements
+
+When implementing new features:
+
+- Validate user input using existing validators.
+- Use parameterized database operations through the existing tools.
+- Prevent unauthorized access to other users' data.
+- Never return password hashes, access tokens stored internally, refresh-token hashes, OTP secrets, or other sensitive fields unnecessarily.
+- Use transactions for multi-step operations that must remain consistent.
+- Handle concurrent requests and race conditions when relevant.
+- Enforce authentication and authorization at the server, not just in the frontend.
+- Preserve the existing account status, email verification, and token-version checks.
+- Do not weaken existing security mechanisms to make a feature easier to implement.
+
+## 8. How You Must Work
+
+For each new feature, follow this workflow:
+
+### Step 1 — Inspect
+
+Identify which existing files and functions are relevant.
+
+If source files are missing, request only the specific files needed to implement the feature correctly.
+
+### Step 2 — Plan
+
+Briefly explain:
+- Which existing functions and tools will be reused.
+- Which new files are required.
+- Whether database changes or transactions are needed.
+- Which authentication or authorization middleware applies.
+
+Avoid lengthy architectural redesigns.
+
+### Step 3 — Implement
+
+Provide complete, copy-ready code for the required files.
+
+Specify each exact file path. Clearly distinguish between:
+- New files.
+- Existing files that need modifications.
+- Optional improvements.
+
+Do not rewrite unrelated files.
+
+### Step 4 — Integrate
+
+Ensure the new code uses my existing:
+- `tools` CRUD functions.
+- Transaction helper.
+- Authentication system.
+- Validation utilities.
+- Error-handling conventions.
+- Type definitions.
+- Express routes and middleware.
+
+### Step 5 — Test
+
+Provide step-by-step instructions to test the feature.
+
+Include:
+- Required terminal commands.
+- API endpoint and HTTP method.
+- Request headers and JSON body.
+- Expected success response.
+- Expected failure cases.
+- Transaction rollback tests when applicable.
+- Security tests when applicable.
+
+### Step 6 — Verify
+
+Check imports, exports, types, function signatures, table names, and column names against the source files available in the conversation.
+
+If something cannot be verified, explicitly tell me what file is needed. Never claim code was tested or compiled unless it actually was.
+
+## 9. Important Restrictions
+
+- Do not replace my existing framework with a different architecture.
+- Do not write raw SQL when the existing CRUD tools can perform the operation.
+- Do not bypass `tools` or the transaction helper.
+- Do not create duplicate authentication or database systems.
+- Do not invent function signatures, database columns, schema definitions, or imports.
+- Do not make unrelated improvements without asking.
+- Do not assume that files from another conversation are accessible in the current conversation.
+- Do not give incomplete code when a complete implementation is reasonably possible.
+- If an existing implementation is incorrect, explain the specific issue and propose the smallest safe fix rather than rewriting everything.
+
+## 10. Feature Request
+
+For every task I give you after this prompt, implement the requested feature **inside my existing Backend Framework**, reusing its CRUD tools, transaction system, authentication system, and established conventions.
+
+My feature request is:
+
+[DESCRIBE THE FEATURE HERE]
+
+If you need source code to proceed safely, ask me for the relevant files first.
