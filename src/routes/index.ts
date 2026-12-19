@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { checkDatabaseConnection } from "../database/connection";
+
 import authRoutes from "./auth.routes";
 import departmentsRoutes from "./departments.routes";
 import academicYearsRoutes from "./academic-years.routes";
@@ -12,16 +13,28 @@ import studentVotingRoutes from "./student-voting.routes.js";
 import adminResultsRoutes from "./admin-results.routes.js";
 import studentResultsRoutes from "./student-results.routes.js";
 
+import {
+  globalRateLimit,
+  authRateLimit,
+  votingRateLimit,
+  resultsRateLimit,
+} from "../middleware/rate-limit.middleware";
+
 const router = Router();
 
+// General API Rate Limit
+router.use(globalRateLimit);
+
+// Health Check
 router.get("/health", (_req, res) => {
-    res.status(200).json({
-        success: true,
-        reason: "SERVER_HEALTHY",
-        message: "Backend Framework is running.",
-    });
+  res.status(200).json({
+    success: true,
+    reason: "SERVER_HEALTHY",
+    message: "Backend Framework is running.",
+  });
 });
 
+// Database Health Check
 router.get("/health/database", async (_req, res, next) => {
   try {
     await checkDatabaseConnection();
@@ -36,7 +49,10 @@ router.get("/health/database", async (_req, res, next) => {
   }
 });
 
-router.use("/auth", authRoutes);
+// Authentication (10 requests / 15 minutes)
+router.use("/auth", authRateLimit, authRoutes);
+
+// General Routes
 router.use("/departments", departmentsRoutes);
 router.use("/academic-years", academicYearsRoutes);
 router.use("/sections", sectionsRoutes);
@@ -44,8 +60,12 @@ router.use("/students", studentsRoutes);
 router.use("/voting-rooms", votingRoomsRoutes);
 router.use("/candidates", candidatesRoutes);
 router.use("/admin", adminDashboardRoutes);
-router.use("/student-voting", studentVotingRoutes);
-router.use("/admin/results", adminResultsRoutes);
-router.use("/student/results", studentResultsRoutes);
+
+// Voting (10 requests / 15 minutes)
+router.use("/student-voting", votingRateLimit, studentVotingRoutes);
+
+// Results (100 requests / 15 minutes)
+router.use("/admin/results", resultsRateLimit, adminResultsRoutes);
+router.use("/student/results", resultsRateLimit, studentResultsRoutes);
 
 export default router;

@@ -11,21 +11,23 @@ const app = express();
 
 app.disable("x-powered-by");
 
+app.set("trust proxy", 1);
+
 app.use(helmet());
 
 app.use(
   cors({
     origin(origin, callback) {
-        if (!origin || env.CORS_ORIGIN.includes(origin)) {
-            callback(null, true);
-            return;
-        }
+      if (!origin || env.CORS_ORIGIN.includes(origin)) {
+        callback(null, true);
+        return;
+      }
 
-        callback(new Error(`CORS blocked origin: ${origin}`));
-      },
+      callback(new Error(`CORS blocked origin: ${origin}`));
+    },
     credentials: true,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization"]
+    allowedHeaders: ["Content-Type", "Authorization"],
   }),
 );
 
