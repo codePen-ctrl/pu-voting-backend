@@ -17,6 +17,9 @@ import { globalRateLimit } from "../middleware/rate-limit.middleware.js";
 
 const router = Router();
 
+// General API Rate Limit
+router.use(globalRateLimit);
+
 // Health Check
 router.get("/health", (_req, res) => {
   res.status(200).json({
@@ -25,9 +28,6 @@ router.get("/health", (_req, res) => {
     message: "Backend Framework is running.",
   });
 });
-
-// General API Rate Limit
-router.use(globalRateLimit);
 
 // Database Health Check
 router.get("/health/database", async (_req, res, next) => {
