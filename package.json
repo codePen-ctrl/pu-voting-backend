@@ -7,7 +7,10 @@
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:regression": "node --import tsx --test tests/login-session-lock.test.ts tests/password-change-gate.test.ts tests/refresh-token-hash.test.ts tests/voting-room-status.test.ts",
+    "local:start": "powershell -NoProfile -File scripts/start-local.ps1",
+    "tunnel:start": "powershell -NoProfile -File scripts/start-tunnel.ps1"
   },
   "keywords": [],
   "author": "",

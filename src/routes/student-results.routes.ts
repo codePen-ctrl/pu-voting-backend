@@ -6,6 +6,7 @@ import type { RowDataPacket } from "mysql2/promise";
 import { pool } from "../database/connection.js";
 import { authMiddleware } from "../middleware/authMiddleware.js";
 import { requireRole } from "../middleware/requireRole.js";
+import { resultsRateLimit } from "../middleware/rate-limit.middleware.js";
 import { AppError } from "../core/errors/AppError.js";
 import { getRoomResults } from "../services/results.service.js";
 
@@ -13,6 +14,7 @@ const router = Router();
 
 router.use(authMiddleware);
 router.use(requireRole("student"));
+router.use(resultsRateLimit);
 
 function fail(
     reason: string,

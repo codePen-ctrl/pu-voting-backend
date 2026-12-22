@@ -20,7 +20,7 @@ async function startServer(): Promise<void> {
       console.log(generateTotp());
     }
 
-    const server = app.listen(env.PORT, "0.0.0.0", () => {
+    const server = app.listen(env.PORT, env.HOST, () => {
       console.log(
         env.NODE_ENV === "development"
           ? `Backend Framework running on port:${env.PORT}`

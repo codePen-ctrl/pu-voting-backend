@@ -13,6 +13,9 @@ const envSchema = z.object({
   DB_USER: z.string().min(1),
   DB_PASSWORD: z.string(),
   DB_NAME: z.string().min(1),
+  DB_SSL: z.enum(["true", "false"]).default("true").transform((value) => value === "true"),
+  DB_SSL_CA_FILE: z.string().min(1).optional(),
+  HOST: z.string().default("0.0.0.0"),
 
   JWT_ACCESS_SECRET: z.string().min(32),
   JWT_REFRESH_SECRET: z.string().min(32),

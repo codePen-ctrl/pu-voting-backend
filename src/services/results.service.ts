@@ -2,6 +2,7 @@
 import type { RowDataPacket } from "mysql2/promise";
 import { pool } from "../database/connection.js";
 import { getCandidatePhotoUrl } from "./candidate-photo-storage.js";
+import { effectiveRoomStatusSql } from "./voting-room-status.js";
 
 interface RoomRow extends RowDataPacket {
     id: number;
@@ -34,7 +35,7 @@ export async function getRoomResults(roomId: number) {
             description,
             starts_at,
             ends_at,
-            status,
+            ${effectiveRoomStatusSql()} AS status,
             results_published,
             created_at
          FROM voting_rooms

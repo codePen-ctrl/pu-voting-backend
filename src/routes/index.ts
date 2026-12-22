@@ -13,12 +13,7 @@ import studentVotingRoutes from "./student-voting.routes.js";
 import adminResultsRoutes from "./admin-results.routes.js";
 import studentResultsRoutes from "./student-results.routes.js";
 
-import {
-  globalRateLimit,
-  authRateLimit,
-  votingRateLimit,
-  resultsRateLimit,
-} from "../middleware/rate-limit.middleware";
+import { globalRateLimit } from "../middleware/rate-limit.middleware.js";
 
 const router = Router();
 
@@ -49,8 +44,7 @@ router.get("/health/database", async (_req, res, next) => {
   }
 });
 
-// Authentication (10 requests / 15 minutes)
-router.use("/auth", authRateLimit, authRoutes);
+router.use("/auth", authRoutes);
 
 // General Routes
 router.use("/departments", departmentsRoutes);
@@ -61,11 +55,9 @@ router.use("/voting-rooms", votingRoomsRoutes);
 router.use("/candidates", candidatesRoutes);
 router.use("/admin", adminDashboardRoutes);
 
-// Voting (10 requests / 15 minutes)
-router.use("/student-voting", votingRateLimit, studentVotingRoutes);
+router.use("/student-voting", studentVotingRoutes);
 
-// Results (100 requests / 15 minutes)
-router.use("/admin/results", resultsRateLimit, adminResultsRoutes);
-router.use("/student/results", resultsRateLimit, studentResultsRoutes);
+router.use("/admin/results", adminResultsRoutes);
+router.use("/student/results", studentResultsRoutes);
 
 export default router;

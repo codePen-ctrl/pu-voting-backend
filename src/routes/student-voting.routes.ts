@@ -9,8 +9,10 @@ import type {
 import { pool } from "../database/connection.js";
 import { authMiddleware } from "../middleware/authMiddleware.js";
 import { requireRole } from "../middleware/requireRole.js";
+import { votingRateLimit } from "../middleware/rate-limit.middleware.js";
 import { AppError } from "../core/errors/AppError.js";
 import { getCandidatePhotoUrl } from "../services/candidate-photo-storage.js";
+import { effectiveRoomStatusSql, votingOpenSql } from "../services/voting-room-status.js";
 
 const router = Router();
 
@@ -26,6 +28,7 @@ interface RoomRow extends RowDataPacket {
   starts_at: Date | string | null;
   ends_at: Date | string | null;
   status: RoomStatus;
+  can_vote: number;
 }
 
 interface PositionRow extends RowDataPacket {
@@ -61,10 +64,6 @@ interface VoteCountRow extends RowDataPacket {
 
 interface IdRow extends RowDataPacket {
   id: number;
-}
-
-interface RoomStatusRow extends RoomRow {
-  can_vote: number;
 }
 
 interface CandidatePhoto {
@@ -114,28 +113,6 @@ function getStudentUserId(req: Request): number {
   return user.userId;
 }
 
-function isVotingOpen(room: RoomRow): boolean {
-  const now = Date.now();
-
-  const startsAt = room.starts_at ? new Date(room.starts_at).getTime() : null;
-
-  const endsAt = room.ends_at ? new Date(room.ends_at).getTime() : null;
-
-  if (startsAt !== null && !Number.isFinite(startsAt)) {
-    return false;
-  }
-
-  if (endsAt !== null && !Number.isFinite(endsAt)) {
-    return false;
-  }
-
-  return (
-    room.status === "PUBLISHED" &&
-    (startsAt === null || now >= startsAt) &&
-    (endsAt === null || now < endsAt)
-  );
-}
-
 /**
  * Verify that the room exists and the student is eligible
  * according to the room's configured department/year/section scope.
@@ -155,9 +132,11 @@ async function ensureRoomEligibility(
             description,
             starts_at,
             ends_at,
-            status
+            ${effectiveRoomStatusSql()} AS status,
+            ${votingOpenSql()} AS can_vote
          FROM voting_rooms
          WHERE id = ?
+           AND status IN ('UPCOMING', 'PUBLISHED', 'CLOSED')
          LIMIT 1`,
     [roomId],
   );
@@ -274,7 +253,7 @@ async function getPositions(roomId: number): Promise<PositionRow[]> {
 /**
  * GET /api/student-voting/rooms
  *
- * Return published/closed rooms the current student can access.
+ * Return scheduled, open, or closed rooms the current student can access.
  */
 router.get(
   "/rooms",
@@ -289,9 +268,10 @@ router.get(
                     vr.description,
                     vr.starts_at,
                     vr.ends_at,
-                    vr.status
+                    ${effectiveRoomStatusSql("vr")} AS status,
+                    ${votingOpenSql("vr")} AS can_vote
                  FROM voting_rooms vr
-                 WHERE vr.status IN ('DRAFT', 'UPCOMING', 'PUBLISHED', 'CLOSED')
+                 WHERE vr.status IN ('UPCOMING', 'PUBLISHED', 'CLOSED')
                  AND EXISTS (
                        SELECT 1
                        FROM student_departments sd
@@ -351,7 +331,7 @@ router.get(
           return {
             ...room,
             id: Number(room.id),
-            can_vote: isVotingOpen(room),
+            can_vote: Boolean(Number(room.can_vote)),
             positions_count: positions.length,
             voted_positions_count: votedIds.size,
             has_voted:
@@ -521,7 +501,7 @@ router.get(
         data: {
           ...room,
           id: Number(room.id),
-          can_vote: isVotingOpen(room),
+          can_vote: Boolean(Number(room.can_vote)),
           has_voted:
             resultPositions.length > 0 &&
             resultPositions.every((position) => position.has_voted),
@@ -601,7 +581,7 @@ router.get(
         data: {
           room_id: roomId,
           status: room.status,
-          can_vote: isVotingOpen(room),
+          can_vote: Boolean(Number(room.can_vote)),
           has_voted:
             resultPositions.length > 0 &&
             resultPositions.every((position) => position.has_voted),
@@ -631,6 +611,7 @@ router.get(
  */
 router.post(
   "/rooms/:roomId/votes",
+  votingRateLimit,
   async (req: Request, res: Response, next: NextFunction) => {
     const connection = await pool.getConnection();
 
@@ -670,38 +651,32 @@ router.post(
       await connection.beginTransaction();
       transactionStarted = true;
 
-      // Serialize voting operations for this room.
-      const [rooms] = await connection.query<RoomRow[]>(
-        `SELECT
-                    id,
-                    name,
-                    description,
-                    starts_at,
-                    ends_at,
-                    status
-                 FROM voting_rooms
-                 WHERE id = ?
-                 FOR UPDATE`,
+      // Serialize voting operations on this room.
+      const [rooms] = await connection.query<(RowDataPacket & { status: RoomStatus })[]>(
+        `SELECT status FROM voting_rooms WHERE id = ? FOR UPDATE`,
         [roomId],
       );
-
-      const room = rooms[0];
-
-      if (!room) {
+      const lockedRoom = rooms[0];
+      if (!lockedRoom) {
         throw fail("NOT_FOUND", "Voting room not found.", 404);
       }
 
-      if (room.status !== "PUBLISHED") {
-        throw fail(
-          "VOTING_CLOSED",
-          "This voting room is not accepting votes.",
-          409,
+      // Read database time after acquiring the lock: the request may have
+      // waited behind another vote at the exact opening/closing boundary.
+      const room = await ensureRoomEligibility(connection, roomId, studentUserId);
+      if (room.status !== lockedRoom.status) {
+        await connection.execute(
+          `UPDATE voting_rooms
+           SET status = ${effectiveRoomStatusSql()}
+           WHERE id = ? AND status IN ('UPCOMING', 'PUBLISHED')
+             AND status <> (${effectiveRoomStatusSql()})`,
+          [roomId],
         );
       }
-
-      await ensureRoomEligibility(connection, roomId, studentUserId);
-
-      if (!isVotingOpen(room)) {
+      if (!Boolean(Number(room.can_vote))) {
+        // Persist any schedule transition, but no vote was inserted.
+        await connection.commit();
+        transactionStarted = false;
         throw fail("VOTING_CLOSED", "Voting is not open at this time.", 409);
       }
 
@@ -779,7 +754,9 @@ router.post(
         );
       }
 
-      await connection.execute<ResultSetHeader>(
+      // Check database time at insertion, too, so validation time cannot
+      // let a vote through at or after the exact closing boundary.
+      const [inserted] = await connection.execute<ResultSetHeader>(
         `INSERT INTO votes
                     (
                         room_id,
@@ -787,9 +764,24 @@ router.post(
                         candidate_id,
                         voter_user_id
                     )
-                 VALUES (?, ?, ?, ?)`,
-        [roomId, positionId, candidateId, studentUserId],
+                 SELECT ?, ?, ?, ?
+                 FROM voting_rooms
+                 WHERE id = ? AND ${votingOpenSql()}`,
+        [roomId, positionId, candidateId, studentUserId, roomId],
       );
+
+      if (inserted.affectedRows !== 1) {
+        await connection.execute(
+          `UPDATE voting_rooms
+           SET status = ${effectiveRoomStatusSql()}
+           WHERE id = ? AND status IN ('UPCOMING', 'PUBLISHED')
+             AND status <> (${effectiveRoomStatusSql()})`,
+          [roomId],
+        );
+        await connection.commit();
+        transactionStarted = false;
+        throw fail("VOTING_CLOSED", "Voting is not open at this time.", 409);
+      }
 
       await connection.commit();
       transactionStarted = false;

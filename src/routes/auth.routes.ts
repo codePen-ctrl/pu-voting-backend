@@ -1,7 +1,6 @@
 import { Router } from "express";
 
 import {
-  signup,
   adminSignup,
   verifyEmail,
   login,
@@ -14,13 +13,30 @@ import {
 } from "../auth/index.js";
 
 import { env } from "../config/env.js";
-import { authMiddleware } from "../middleware/authMiddleware.js";
+import { authMiddleware, passwordChangeAuthMiddleware } from "../middleware/authMiddleware.js";
 import { requireRole } from "../middleware/requireRole.js";
 import { requirePermission } from "../middleware/requirePermission.js";
+import {
+  adminSignupRateLimits,
+  changePasswordRateLimit,
+  forgotPasswordRateLimits,
+  loginRateLimits,
+  resendVerificationRateLimits,
+  resetPasswordRateLimits,
+  signupRateLimits,
+  verifyEmailRateLimits,
+  verifyResetCodeRateLimits,
+} from "../middleware/rate-limit.middleware.js";
 import { tools } from "../tools/index.js";
-import { hashPassword, verifyPassword } from "../helpers/index.js";
+import { hashPassword, verifyPassword, validatePassword } from "../helpers/index.js";
+import { withTransaction } from "../database/transaction.js";
+import { AppError } from "../core/errors/AppError.js";
 
 const router = Router();
+router.use((_req, res, next) => {
+  res.set("Cache-Control", "no-store");
+  next();
+});
 
 const ACCESS_TOKEN_MAX_AGE = 15 * 60 * 1000;
 const REFRESH_TOKEN_MAX_AGE = 30 * 24 * 60 * 60 * 1000;
@@ -64,25 +80,16 @@ function isUnauthorizedError(error: unknown): boolean {
   );
 }
 
-router.post("/signup", async (req, res, next) => {
-  try {
-    const result = await signup({
-      email: req.body.email,
-      password: req.body.password,
-    });
-
-    res.status(201).json({
-      success: true,
-      reason: "SIGNUP_SUCCESS",
-      message: "Account created. Please verify your email.",
-      data: result,
-    });
-  } catch (error) {
-    next(error);
-  }
+// Student accounts are provisioned by election administrators.
+router.post("/signup", ...signupRateLimits, (_req, res) => {
+  res.status(403).json({
+    success: false,
+    reason: "SIGNUP_DISABLED",
+    message: "Student accounts are created by election administrators.",
+  });
 });
 
-router.post("/admin/signup", async (req, res, next) => {
+router.post("/admin/signup", ...adminSignupRateLimits, async (req, res, next) => {
   try {
     const result = await adminSignup({
       email: req.body.email,
@@ -101,7 +108,7 @@ router.post("/admin/signup", async (req, res, next) => {
   }
 });
 
-router.post("/resend-verification-code", async (req, res, next) => {
+router.post("/resend-verification-code", ...resendVerificationRateLimits, async (req, res, next) => {
   try {
     const result = await resendVerificationCode({
       email: req.body.email,
@@ -118,7 +125,7 @@ router.post("/resend-verification-code", async (req, res, next) => {
   }
 });
 
-router.post("/verify-email", async (req, res, next) => {
+router.post("/verify-email", ...verifyEmailRateLimits, async (req, res, next) => {
   try {
     const result = await verifyEmail({
       email: req.body.email,
@@ -136,7 +143,7 @@ router.post("/verify-email", async (req, res, next) => {
   }
 });
 
-router.post("/forgot-password", async (req, res, next) => {
+router.post("/forgot-password", ...forgotPasswordRateLimits, async (req, res, next) => {
   try {
     const result = await forgotPassword({
       email: req.body.email,
@@ -153,7 +160,7 @@ router.post("/forgot-password", async (req, res, next) => {
   }
 });
 
-router.post("/verify-reset-code", async (req, res, next) => {
+router.post("/verify-reset-code", ...verifyResetCodeRateLimits, async (req, res, next) => {
   try {
     const result = await verifyResetCode({
       email: req.body.email,
@@ -171,7 +178,7 @@ router.post("/verify-reset-code", async (req, res, next) => {
   }
 });
 
-router.post("/reset-password", async (req, res, next) => {
+router.post("/reset-password", ...resetPasswordRateLimits, async (req, res, next) => {
   try {
     const result = await resetPassword({
       email: req.body.email,
@@ -200,7 +207,7 @@ Tokens are stored in HttpOnly cookies.
 
 Neither token is returned in the response body.
 */
-router.post("/login", async (req, res, next) => {
+router.post("/login", ...loginRateLimits, async (req, res, next) => {
   try {
     const result = await login({
       email: req.body.email,
@@ -344,13 +351,13 @@ router.get(
   },
 );
 
-router.get("/me", authMiddleware, async (req, res, next) => {
+router.get("/me", passwordChangeAuthMiddleware, async (req, res, next) => {
   try {
     const userId = req.user!.userId;
 
     const users = await tools.getTable({
       table: "users",
-      columns: ["id", "email", "status", "email_verified", "created_at"],
+      columns: ["id", "email", "status", "email_verified", "created_at", "must_change_password"],
       where: {
         id: userId,
       },
@@ -477,6 +484,7 @@ router.get("/me", authMiddleware, async (req, res, next) => {
       data: {
         user: {
           ...user,
+          must_change_password: Boolean(Number(user.must_change_password)),
           roles: roleNames,
           departments: departmentRecords,
           academicYears: academicYearRecords,
@@ -490,7 +498,7 @@ router.get("/me", authMiddleware, async (req, res, next) => {
 });
 
 // POST /api/auth/change-password
-router.post("/change-password", authMiddleware, async (req, res, next) => {
+router.post("/change-password", passwordChangeAuthMiddleware, changePasswordRateLimit, async (req, res, next) => {
   try {
     const userId = req.user!.userId;
 
@@ -511,12 +519,12 @@ router.post("/change-password", authMiddleware, async (req, res, next) => {
       return;
     }
 
-    // Validate new password length
-    if (newPassword.length < 8) {
+    const passwordValidation = validatePassword(newPassword);
+    if (!passwordValidation.valid) {
       res.status(400).json({
         success: false,
-        reason: "PASSWORD_TOO_SHORT",
-        message: "New password must be at least 8 characters long.",
+        reason: passwordValidation.reason,
+        message: passwordValidation.error,
       });
       return;
     }
@@ -534,7 +542,7 @@ router.post("/change-password", authMiddleware, async (req, res, next) => {
     // Find the authenticated user's password hash
     const users = await tools.getTable({
       table: "users",
-      columns: ["id", "password_hash"],
+      columns: ["id", "password_hash", "token_version", "status", "email_verified"],
       where: {
         id: userId,
       },
@@ -552,7 +560,12 @@ router.post("/change-password", authMiddleware, async (req, res, next) => {
       return;
     }
 
-    // Verify the current password using your existing helper
+    if (Number(user.token_version) !== req.user!.tokenVersion ||
+        user.status !== "ACTIVE" || !Boolean(user.email_verified)) {
+      throw new AppError("UNAUTHORIZED", "Your session has expired. Please log in again.", 401);
+    }
+
+    // Verify the current password before locking the database row.
     const currentPasswordIsValid = await verifyPassword(
       currentPassword,
       String(user.password_hash),
@@ -570,21 +583,62 @@ router.post("/change-password", authMiddleware, async (req, res, next) => {
     // Hash the new password using your existing helper
     const newPasswordHash = await hashPassword(newPassword);
 
-    // Update the password in the database
-    await tools.updateTable({
-      table: "users",
-      data: {
-        password_hash: newPasswordHash,
-      },
-      where: {
-        id: userId,
-      },
+    // Lock the user first, matching the token refresh/reset lock order.
+    // Re-check the version after hashing so concurrent changes cannot use stale credentials.
+    await withTransaction(async (connection) => {
+      const [lockedUser] = await tools.getTable({
+        table: "users",
+        columns: ["id", "password_hash", "token_version", "status", "email_verified"],
+        where: { id: userId },
+        limit: 1,
+        lock: "UPDATE",
+        connection,
+      });
+
+      if (!lockedUser ||
+          Number(lockedUser.token_version) !== req.user!.tokenVersion ||
+          lockedUser.password_hash !== user.password_hash ||
+          lockedUser.status !== "ACTIVE" ||
+          !Boolean(lockedUser.email_verified)) {
+        throw new AppError("UNAUTHORIZED", "Your session has expired. Please log in again.", 401);
+      }
+
+      const updated = await tools.updateTable({
+        table: "users",
+        data: {
+          password_hash: newPasswordHash,
+          must_change_password: false,
+          token_version: Number(lockedUser.token_version) + 1,
+        },
+        where: { id: userId },
+        connection,
+      });
+      if (updated.affectedRows !== 1) {
+        throw new AppError("INTERNAL_ERROR", "Unable to update your password.", 500);
+      }
+
+      const now = new Date();
+      await tools.updateTable({
+        table: "refresh_tokens",
+        data: { revoked_at: now },
+        where: { user_id: userId, revoked_at: null },
+        connection,
+      });
+      await tools.updateTable({
+        table: "password_resets",
+        data: { used_at: now },
+        where: { user_id: userId, used_at: null },
+        connection,
+      });
     });
+
+    clearAuthCookies(res);
+    // All prior access and refresh tokens are now invalid; sign in again.
 
     res.status(200).json({
       success: true,
       reason: "PASSWORD_CHANGED",
-      message: "Password changed successfully.",
+      message: "Password changed successfully. Please log in again.",
     });
   } catch (error) {
     next(error);

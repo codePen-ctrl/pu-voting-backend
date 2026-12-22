@@ -6,13 +6,16 @@ import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { pool } from "../database/connection.js";
 import { authMiddleware } from "../middleware/authMiddleware.js";
 import { requireRole } from "../middleware/requireRole.js";
+import { resultsRateLimit } from "../middleware/rate-limit.middleware.js";
 import { AppError } from "../core/errors/AppError.js";
 import { getRoomResults } from "../services/results.service.js";
+import { effectiveRoomStatusSql } from "../services/voting-room-status.js";
 
 const router = Router();
 
 router.use(authMiddleware);
 router.use(requireRole("admin"));
+router.use(resultsRateLimit);
 
 function fail(
     reason: string,
@@ -66,7 +69,7 @@ router.get(
                     description,
                     starts_at,
                     ends_at,
-                    status,
+                    ${effectiveRoomStatusSql()} AS status,
                     results_published,
                     created_at
                  FROM voting_rooms
@@ -135,11 +138,27 @@ router.get(
 router.post(
     "/:roomId/publish",
     async (req: Request, res: Response, next: NextFunction) => {
+        let connection: Awaited<ReturnType<typeof pool.getConnection>> | undefined;
+        let transactionStarted = false;
         try {
             const roomId = positiveId(req.params.roomId);
+            connection = await pool.getConnection();
+            await connection.beginTransaction();
+            transactionStarted = true;
 
-            const [rooms] = await pool.query<RoomStatusRow[]>(
-                `SELECT id, status, results_published
+            // Serialize publication with the final vote and room status changes.
+            const [locked] = await connection.query<RowDataPacket[]>(
+                `SELECT id FROM voting_rooms WHERE id = ? FOR UPDATE`,
+                [roomId],
+            );
+
+            if (!locked.length) {
+                throw fail("NOT_FOUND", "Voting room not found.", 404);
+            }
+
+            // Read the current time only after acquiring the lock.
+            const [rooms] = await connection.query<RoomStatusRow[]>(
+                `SELECT id, ${effectiveRoomStatusSql()} AS status, results_published
                  FROM voting_rooms
                  WHERE id = ?
                  LIMIT 1`,
@@ -147,12 +166,7 @@ router.post(
             );
 
             const room = rooms[0];
-
-            if (!room) {
-                throw fail("NOT_FOUND", "Voting room not found.", 404);
-            }
-
-            if (room.status !== "CLOSED") {
+            if (room?.status !== "CLOSED") {
                 throw fail(
                     "VOTING_NOT_CLOSED",
                     "Results can only be published after the voting room is closed.",
@@ -160,12 +174,23 @@ router.post(
                 );
             }
 
-            await pool.execute<ResultSetHeader>(
+            // Persist scheduled closure and publication atomically, even
+            // if nobody has opened the admin voting-room page.
+            const [updated] = await connection.execute<ResultSetHeader>(
                 `UPDATE voting_rooms
-                 SET results_published = 1
-                 WHERE id = ?`,
+                 SET status = 'CLOSED', results_published = 1
+                 WHERE id = ? AND (${effectiveRoomStatusSql()}) = 'CLOSED'`,
                 [roomId],
             );
+            if (updated.affectedRows === 0 && !Boolean(Number(room.results_published))) {
+                throw fail(
+                    "VOTING_NOT_CLOSED",
+                    "The voting room status has changed. Refresh and try again.",
+                    409,
+                );
+            }
+            await connection.commit();
+            transactionStarted = false;
 
             res.status(200).json({
                 success: true,
@@ -176,7 +201,12 @@ router.post(
                 },
             });
         } catch (error) {
+            if (transactionStarted) {
+                await connection?.rollback().catch(() => undefined);
+            }
             next(error);
+        } finally {
+            connection?.release();
         }
     },
 );

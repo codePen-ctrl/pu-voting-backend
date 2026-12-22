@@ -7,9 +7,8 @@ import {
     generateAccessToken,
     generateRefreshToken,
     verifyRefreshToken,
-    hashToken,
-    verifyTokenHash,
 } from "../helpers/index.js";
+import { hashRefreshToken, verifyRefreshTokenHash } from "../helpers/token/refreshTokenHash.js";
 
 import { AppError } from "../core/errors/AppError.js";
 import { ErrorCode } from "../core/errors/errorCodes.js";
@@ -122,7 +121,7 @@ export async function refreshToken(
                 return { type: "INVALID" };
             }
 
-            const valid = await verifyTokenHash(
+            const valid = await verifyRefreshTokenHash(
                 input.refreshToken,
                 storedToken.token_hash,
             );
@@ -189,7 +188,7 @@ export async function refreshToken(
 
             const generated = generateRefreshToken({ userId });
             const newRefreshToken = generated.token;
-            const newRefreshTokenHash = await hashToken(newRefreshToken);
+            const newRefreshTokenHash = hashRefreshToken(newRefreshToken);
 
             const newExpiresAt = new Date(
                 now.getTime() + 30 * 24 * 60 * 60 * 1000,

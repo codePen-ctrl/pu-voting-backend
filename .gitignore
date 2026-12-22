@@ -5,3 +5,15 @@ dist/
 !.env.example
 coverage/
 *.log
+
+# Local runtime files / private credentials and generated artifacts
+.secrets/
+local-host.env
+local-host-logs/
+/tools/
+*.token
+*.pem
+*.key
+*.sql.bak
+*.dump
+*.bak

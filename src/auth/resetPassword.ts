@@ -182,6 +182,7 @@ export async function resetPassword(
             table: "users",
             data: {
                 password_hash: passwordHash,
+                must_change_password: false,
                 token_version: Number(user.token_version) + 1,
             },
             where: { id: user.id },

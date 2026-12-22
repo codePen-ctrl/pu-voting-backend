@@ -3,8 +3,8 @@ import { withTransaction } from "../database/transaction.js";
 
 import {
     verifyRefreshToken,
-    verifyTokenHash,
 } from "../helpers/index.js";
+import { verifyRefreshTokenHash } from "../helpers/token/refreshTokenHash.js";
 
 import { AppError } from "../core/errors/AppError.js";
 import { ErrorCode } from "../core/errors/errorCodes.js";
@@ -78,7 +78,7 @@ export async function logout(
             );
         }
 
-        const valid = await verifyTokenHash(
+        const valid = await verifyRefreshTokenHash(
             input.refreshToken,
             storedToken.token_hash,
         );

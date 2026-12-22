@@ -1,5 +1,10 @@
+import { readFileSync } from "node:fs";
 import mysql from "mysql2/promise";
 import { env } from "../config/env";
+
+if (!env.DB_SSL && !["127.0.0.1", "localhost", "::1"].includes(env.DB_HOST)) {
+  throw new Error("DB_SSL=false is only allowed for a local MySQL server.");
+}
 
 export const pool = mysql.createPool({
   host: env.DB_HOST,
@@ -8,9 +13,12 @@ export const pool = mysql.createPool({
   password: env.DB_PASSWORD,
   database: env.DB_NAME,
 
-  ssl: {
-    rejectUnauthorized: true,
-  },
+  ssl: env.DB_SSL
+    ? {
+        rejectUnauthorized: true,
+        ca: env.DB_SSL_CA_FILE ? readFileSync(env.DB_SSL_CA_FILE) : undefined,
+      }
+    : undefined,
 
   waitForConnections: true,
   connectionLimit: 10,
@@ -28,6 +36,7 @@ export async function checkDatabaseConnection(): Promise<void> {
 
   try {
     await connection.query("SELECT 1");
+    console.log("MySQL connected successfully");
   } finally {
     connection.release();
   }

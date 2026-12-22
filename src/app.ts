@@ -34,6 +34,12 @@ app.use(
 app.use(express.json({ limit: "1mb" }));
 app.use(cookieParser());
 
+app.use("/api", (_req, res, next) => {
+  // Authentication and election responses must never be shared-cacheable.
+  res.setHeader("Cache-Control", "no-store");
+  next();
+});
+
 app.use("/api", routes);
 
 app.use((_req, res) => {
