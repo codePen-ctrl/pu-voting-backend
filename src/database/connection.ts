@@ -8,10 +8,6 @@ export const pool = mysql.createPool({
   password: env.DB_PASSWORD,
   database: env.DB_NAME,
 
-  ssl: {
-    rejectUnauthorized: true,
-  },
-
   waitForConnections: true,
   connectionLimit: 10,
   maxIdle: 5,
@@ -28,6 +24,7 @@ export async function checkDatabaseConnection(): Promise<void> {
 
   try {
     await connection.query("SELECT 1");
+    console.log("MySQL connected successfully");
   } finally {
     connection.release();
   }

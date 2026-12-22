@@ -3,7 +3,7 @@ import rateLimit from "express-rate-limit";
 // General API: 200 requests / 15 minutes
 export const globalRateLimit = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 70,
+  limit: 50,
   standardHeaders: "draft-8",
   legacyHeaders: false,
   message: {
@@ -42,7 +42,7 @@ export const votingRateLimit = rateLimit({
 // Results: 100 requests / 15 minutes
 export const resultsRateLimit = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 50,
+  limit: 30,
   standardHeaders: "draft-8",
   legacyHeaders: false,
   message: {
